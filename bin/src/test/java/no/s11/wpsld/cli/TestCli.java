@@ -174,6 +174,104 @@ public class TestCli {
 		assertTrue(Files.readString(elsewhere).contains("<title>Broken</title>"));
 	}
 
+	/** An attached crate with a file in its folder and one that is not, published at https://example.org/birds/ */
+	private static final String ATTACHED = String.join("\n",
+			"{\"@context\": \"https://w3id.org/ro/crate/1.2/context\", \"@graph\": [",
+			" {\"@id\": \"ro-crate-metadata.json\", \"@type\": \"CreativeWork\", \"about\": {\"@id\": \"./\"},",
+			"  \"conformsTo\": {\"@id\": \"https://w3id.org/ro/crate/1.2\"}},",
+			" {\"@id\": \"./\", \"@type\": \"Dataset\", \"name\": \"Bird survey\",",
+			"  \"identifier\": \"https://example.org/birds/\",",
+			"  \"hasPart\": [{\"@id\": \"data/birds.csv\"}, {\"@id\": \"notes.txt\"}]},",
+			" {\"@id\": \"data/birds.csv\", \"@type\": \"File\"},",
+			" {\"@id\": \"notes.txt\", \"@type\": \"File\"}",
+			"]}", "");
+
+	private String ids(Path file) throws Exception {
+		return new ObjectMapper().readTree(file.toFile()).get("@graph").findValues("@id").toString();
+	}
+
+	/** Detached as Crate > Detach… does, beside the attached crate, which is left as it was */
+	@Test
+	public void detach() throws Exception {
+		Files.writeString(metadata, ATTACHED);
+		Files.createDirectories(folder.resolve("data"));
+		Files.writeString(folder.resolve("data/birds.csv"), "bird,count");
+		assertEquals(0, run("detach", folder.toString()));
+		Path detached = folder.resolve("bird-survey-ro-crate-metadata.json");
+		assertTrue(out.toString(), out.toString().contains("Base: https://example.org/birds/"));
+		assertTrue(out.toString().contains("• data/birds.csv → https://example.org/birds/data/birds.csv"));
+		assertEquals(ATTACHED, Files.readString(metadata));
+		String written = ids(detached);
+		assertTrue(written, written.contains("\"https://example.org/birds/\""));
+		assertTrue(written.contains("\"https://example.org/birds/notes.txt\""));
+		assertFalse(written.contains("\"./\""));
+
+		// Not written over, nor as an attached crate's file
+		byte[] before = Files.readAllBytes(detached);
+		assertEquals(1, run("detach", folder.toString()));
+		assertTrue(err.toString(), err.toString().contains("exists: not written over"));
+		assertEquals(1, run("detach", "-o", folder.resolve("ro-crate-metadata.json").toString(), folder.toString()));
+		assertEquals(1, run("detach", "--base", "file:///tmp/birds", "-o", folder.resolve("x.json").toString(),
+				folder.toString()));
+		assertTrue(err.toString(), err.toString().contains("only means something on this computer"));
+		assertFalse(Files.exists(folder.resolve("x.json")));
+		assertEquals(2, run("detach", "--base", "data/", "-o", folder.resolve("x.json").toString(), folder.toString()));
+		assertArrayEquals(before, Files.readAllBytes(detached));
+		assertEquals(ATTACHED, Files.readString(metadata));
+
+		// An anonymous base, kept as @base
+		Path anonymous = folder.resolve("anonymous.json");
+		assertEquals(0, run("detach", "--anonymous", "-o", anonymous.toString(), folder.toString()));
+		JsonNode json = new ObjectMapper().readTree(anonymous.toFile());
+		assertTrue(json.toString(), json.get("@context").toString().contains("\"@base\":\"arcp://uuid,"));
+		assertTrue(ids(anonymous).contains("notes.txt\""));
+		assertTrue(ids(anonymous).contains("\"./\""));
+
+		// Without anything to say where it is published
+		Files.writeString(metadata, ATTACHED.replace("  \"identifier\": \"https://example.org/birds/\",\n", ""));
+		assertEquals(2, run("detach", "-o", folder.resolve("y.json").toString(), folder.toString()));
+		assertTrue(err.toString(), err.toString().contains("give a --base"));
+		assertFalse(Files.exists(folder.resolve("y.json")));
+	}
+
+	/** Detached and attached again: the @ids as they were */
+	@Test
+	public void attachReversesDetach() throws Exception {
+		Files.writeString(metadata, ATTACHED);
+		Files.createDirectories(folder.resolve("data"));
+		Files.writeString(folder.resolve("data/birds.csv"), "bird,count");
+		String attachedIds = ids(metadata);
+		Path elsewhere = Files.createTempDirectory("wpsld-cli-detached");
+		Path detached = elsewhere.resolve("birds.json");
+		assertEquals(0, run("detach", "--record-base", "-o", detached.toString(), folder.toString()));
+
+		// Not to a folder that has none of its files, nor over another crate
+		assertEquals(1, run("attach", detached.toString()));
+		assertTrue(err.toString(), err.toString().contains("None of the crate's 2 files are in"));
+		assertFalse(Files.exists(elsewhere.resolve("ro-crate-metadata.json")));
+		assertEquals(1, run("attach", detached.toString(), folder.toString()));
+		assertTrue(err.toString(), err.toString().contains("has a crate's ro-crate-metadata.json already"));
+		assertEquals(2, run("attach", detached.toString(), folder.resolve("missing").toString()));
+
+		Path other = Files.createDirectories(Files.createTempDirectory("wpsld-cli-attached").resolve("data"))
+				.getParent();
+		Files.writeString(other.resolve("data/birds.csv"), "bird,count");
+		assertEquals(0, run("attach", detached.toString(), other.toString()));
+		assertTrue(out.toString(), out.toString().contains("1 of the crate's 2 files are in " + other.toAbsolutePath().normalize()
+				+ "; e.g. notes.txt is not."));
+		Path attached = other.resolve("ro-crate-metadata.json");
+		assertEquals(attachedIds, ids(attached));
+		assertFalse(Files.readString(attached).contains("@base"));
+		// Attached already
+		out.getBuffer().setLength(0);
+		assertEquals(0, run("attach", other.toString()));
+		assertTrue(out.toString(), out.toString().contains("Attached already: nothing written."));
+
+		// Anywhere, if insisted
+		assertEquals(0, run("attach", "--force", "--keep-absolute", detached.toString()));
+		assertTrue(ids(elsewhere.resolve("ro-crate-metadata.json")).contains("https://example.org/birds/notes.txt"));
+	}
+
 	/** In a Windows console's code page, not UTF-8; what it lacks in ASCII */
 	@Test
 	public void consoleEncoding() throws Exception {

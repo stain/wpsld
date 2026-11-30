@@ -4110,12 +4110,7 @@ public class CrateEditor extends Application {
 	 * "Bird survey".
 	 */
 	static String detachedName(Crate crate) {
-		String prefix = crate.getRoot().get("name").filter(JsonNode::isTextual).map(JsonNode::asText).orElse("")
-				.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "-").replaceAll("^-+|-+$", "");
-		if (prefix.length() > 40) {
-			prefix = prefix.substring(0, 40).replaceAll("-+$", "");
-		}
-		return (prefix.isEmpty() ? "detached" : prefix) + "-" + Crate.RO_CRATE_METADATA_JSON;
+		return crate.detachedName();
 	}
 
 	/**
