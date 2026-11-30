@@ -613,6 +613,53 @@ public class Crate {
 	}
 
 	/**
+	 * Make the <code>@id</code>s inside a base relative to it again, as the
+	 * RO-Crate specification's "Converting from Detached to Attached
+	 * RO-Crate Package" has it: the reverse of {@link #absolutize}, for a
+	 * crate to be saved in a folder as <code>ro-crate-metadata.json</code>.
+	 * The root data entity, if it is the base, becomes <code>./</code>, and
+	 * every reference follows. Not an <code>@id</code> that relative would not
+	 * be a path (e.g. <code>#x</code>), nor one another entity already has.
+	 *
+	 * @param base A folder, ending with <code>/</code>
+	 * @return The <code>@id</code>s as they were, and as they are now
+	 */
+	public Map<String, String> relativize(URI base) {
+		String prefix = base.toString();
+		Map<String, String> renamed = new LinkedHashMap<>();
+		for (Entity entity : List.copyOf(entities)) {
+			String oldId = entity.getId();
+			String newId;
+			if (entity == getRoot()) {
+				newId = oldId.equals(prefix) || (oldId + "/").equals(prefix) ? ROOT_ID : null;
+			} else {
+				newId = oldId.startsWith(prefix) && WebCrate.isRelative(oldId.substring(prefix.length()))
+						? oldId.substring(prefix.length())
+						: null;
+			}
+			if (newId != null && !newId.equals(oldId) && get(newId).isEmpty()) {
+				rename(entity, newId);
+				renamed.put(oldId, newId);
+			}
+		}
+		return renamed;
+	}
+
+	/**
+	 * A name for the crate's metadata file when detached, as RO-Crate 1.2
+	 * suggests: <code>bird-survey-ro-crate-metadata.json</code> for a crate
+	 * named "Bird survey".
+	 */
+	public String detachedName() {
+		String prefix = getRoot().get("name").filter(JsonNode::isTextual).map(JsonNode::asText).orElse("")
+				.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", "-").replaceAll("^-+|-+$", "");
+		if (prefix.length() > 40) {
+			prefix = prefix.substring(0, 40).replaceAll("-+$", "");
+		}
+		return (prefix.isEmpty() ? "detached" : prefix) + "-" + RO_CRATE_METADATA_JSON;
+	}
+
+	/**
 	 * Merge another entity into this one: its types and values are added
 	 * (values of the same property are combined, without duplicates), it is
 	 * removed from the crate, and references to it now point to the entity.
