@@ -971,10 +971,11 @@ all three OSes against the performance crates.
        with the same file have different UUIDs, and pasting between them
        is as between crates (renaming `#` ids that are taken). Later, when
        one wpsld process has several crates open: windows of the same file
-       share it, and perhaps a UUID derived from the file (a version 5
-       UUID of its `file:///` URL, `arcp://uuid,…/`, as for a zip; not
-       `arcp://name,…`, which arcp keeps for application names; moving or
-       copying the folder changes it). Relates to watching the file for changes
+       share it, and perhaps one kept for the file: a random version 4
+       UUID remembered in the state folder by its path, as for a zip (not a
+       version 5 UUID of its `file:` URL, the same on every computer with
+       that path, nor `arcp://name,…`, which arcp keeps for application
+       names; moving or copying the folder gives a new one). Relates to watching the file for changes
        (under Menus). A crate whose root `@id` is absolute (published)
        could use that as its base instead.
      - **`@id`s when pasting**, into the same crate or another: absolute
@@ -1918,24 +1919,41 @@ extension. Next:
      crate's own identity wins, as JSON-LD has it, and stays the same
      wherever the zip is. Another `@base` (a web address) is shown, but the
      files are still those in the zip.
-  2. Else **a version 5 UUID of where the zip was loaded from** (arcp's
-     location-based authority, the URL namespace
-     `6ba7b811-9dad-11d1-80b4-00c04fd430c8`), so that opening the same zip
-     from the same place gives the same base, and a copy elsewhere another.
-     As the string hashed decides the UUID, and arcp doesn't say which form:
-     for a file, `Path.toAbsolutePath().normalize().toUri()`
-     (`file:///home/…/crate.zip`, never `File.toURI()`'s `file:/…`); for a
-     download, `CrateRetriever.Retrieved.source()`, the URL it finally came
-     from after redirects, as given, with its query
-     (`…/ro_crate?version=5`). Written as `file:///…` and tested against
-     ARCP.md's vectors.
-  3. **Not `ni,`** (SHA-256 of the zip) as the base: saving in place would
+  2. Else, for **a zip downloaded from the web, a version 5 UUID of its
+     location** (arcp's location-based authority, the URL namespace
+     `6ba7b811-9dad-11d1-80b4-00c04fd430c8`): of
+     `CrateRetriever.Retrieved.source()`, the URL it finally came from after
+     redirects, as given, with its query (`…/ro_crate?version=5`), so that
+     anyone who knows the URL can confirm it, and downloading it again gives
+     the same base. Tested against ARCP.md's vectors.
+  3. Else, for **a zip on disk, a random version 4 UUID, made the first
+     time that zip is opened and remembered in the state folder** (keyed by
+     its absolute, normalised path, as recent files will be), so that
+     opening it again on this computer gives the same base. **Never a
+     version 5 UUID of a `file:` URL**: `file:///tmp/crate.zip` has no
+     host, so every computer with a zip at that path would make the same
+     UUID, which matters once the base leaves the computer (Detach, `@base`,
+     copying entities). Java has no reliable host identity to add
+     (`InetAddress` names are slow, may fail, and are rarely unique, e.g.
+     `localhost` or `DESKTOP-4F2K1`; machine IDs are per platform, and
+     systemd asks applications not to expose them; MAC addresses leak). A
+     lost state folder gives the zip a new UUID, as a copy elsewhere gets.
+  4. **Not `ni,`** (SHA-256 of the zip) as the base: saving in place would
      change it while the crate is open. The hash is still computed while a
      zip is read or downloaded (one pass), to check a download against a
      checksum the record gives and, later, to offer `arcp://ni,…/` as the
      identifier of a published zip.
   A random version 4 base stays for crates with no place at all (New,
-  `EntityClipboard`, Detach's New Anonymous Base). The base is kept in
+  `EntityClipboard`, Detach's New Anonymous Base).
+
+  **As wpsld never makes a version 5 UUID from a `file:` URL, the version
+  tells what a base is**, e.g. when detaching: version 4, an anonymous
+  identity, kept as it is (as New Anonymous Base); version 5, a location on
+  the web, as arcp means it ("a retrievable archive URL"). A version 5 base
+  that another tool wrote into a crate's `@base` may still be of a `file:`
+  URL, which can't be told from the hash: Detach accepts it, as the draft
+  means it, and only says so when the crate has no web address to confirm
+  it against (to decide: say nothing, or warn). The base is kept in
   `CrateFile` as the web base is (not written into the JSON, or only as the
   `@base` of the context when copying entities, as `EntityClipboard`
   does); `WebCrate` is not used for it: a zip's `@id`s lead into the
@@ -1986,14 +2004,19 @@ extension. Next:
      the URL it came from; not the record's other items yet (see "Open
      URL/PID defensively").
 
-  **Then, in this order**: `wpsld-cli` (after the command line's URL
-  support is merged: `check` on a zip, with its files; `repair`, `preview`
+  **Then, in this order**: `wpsld-cli` (its URL support is merged, through
+  `OpenedCrate`: `check` on a zip, with its files; `repair`, `preview`
   and `detach` writing only with `-o`, `detach` defaulting to the zip's
   base; and extracting to a folder, as `attach ZIP FOLDER` or an `extract`
   command, to decide); the terminal viewer, read-only; the editor, read-only
   first (Save is Save As, as for the web), then Extract to Folder… and
   Export as ZIP… (below), then saving in place; finding a crate in a
   record's zip by `Range` requests (above); BagIt.
+
+  **Where to start** (as of 2026-11-30): lib step 1, `Arcp`, on the
+  `zip-plan` branch, with ARCP.md's test vectors, removing the stubs, and
+  moving `WebCrate.newAnonymousBase` to it; then `CrateZip`, and the
+  state folder's remembered UUIDs (with recent files, or on their own).
 
   **To decide**: the limits (entries, sizes, ratio), fixed or settings;
   whether extracting is `attach` or `extract` on the command line; offering

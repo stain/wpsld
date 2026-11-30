@@ -109,7 +109,7 @@ FIPS 180-4:
 |---|---|
 | location `http://example.com/data.zip` (draft A.2) | `arcp://uuid,b7749d0b-0e47-5fc4-999d-f154abe68065/` |
 | location `http://example.com/download/archive13.zip` (paper) | `arcp://uuid,d9f0b57d-0504-5e9a-abae-f5f2b8c49b94/` |
-| location `file:///data/crate.zip` | `arcp://uuid,e37b4af0-544b-5d3a-a5e7-8a048a5ac7bc/` |
+| location `file:///data/crate.zip` (not unique across computers: see Pitfalls) | `arcp://uuid,e37b4af0-544b-5d3a-a5e7-8a048a5ac7bc/` |
 | location `file:/data/crate.zip` (the same file) | `arcp://uuid,f8ac723d-ebd1-5c90-b244-d7edfe2d7ac6/` |
 | the bytes `Hello World!` (12 bytes, no newline; SHA-256 `7f83b165…6d9069`, draft A.3) | `arcp://ni,sha-256;f4OxZX_x_FO5LcGBSKHWXfwtSx-j1ncoSt3SABJtkGk/` |
 
@@ -189,6 +189,17 @@ for in outline (section 7):
   doesn't say which to use: choose one form (e.g. the URL the archive was
   finally retrieved from, as given, with its query), document it, and use
   it consistently.
+- **A version 5 UUID of a `file:` URL without a host is not unique**:
+  every computer with a file at `file:///tmp/crate.zip` makes the same one.
+  Such a base is fine while a crate is only read, but not once it leaves
+  the computer (written as `@id`s or `@base`, copied into another crate).
+  The draft asks for "a retrievable archive URL", which a local file is
+  not. For a local archive, make a random version 4 UUID instead, and
+  remember it by the file's path if reopening should give the same base;
+  add a host only if you have a truly unique one (a typical computer's host
+  name is not: `localhost`, `DESKTOP-4F2K1`). A tool that never makes
+  version 5 UUIDs from `file:` URLs can then read a base's version as what
+  it is: 4 an anonymous identity, 5 a location on the web.
 - **RO-Crate's example UUID is not random**: the appendix calls
   `b7749d0b-0e47-5fc4-999d-f154abe68065` "a randomly generated UUID", but it
   is the draft's version 5 UUID of `http://example.com/data.zip`. For a
