@@ -2014,7 +2014,7 @@ extension. Next:
   record's zip by `Range` requests (above); BagIt.
 
   **Where to start** (as of 2026-11-30): lib step 1, `Arcp`, on the
-  `zip-plan` branch, with ARCP.md's test vectors, removing the stubs, and
+  `arcp-zip` branch, with ARCP.md's test vectors, removing the stubs, and
   moving `WebCrate.newAnonymousBase` to it; then `CrateZip`, and the
   state folder's remembered UUIDs (with recent files, or on their own).
 
