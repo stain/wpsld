@@ -21,15 +21,15 @@ See also [MASP.md](MASP.md) for profile-aware editing with RO-Crate MASP.
   own definitions (classes, properties, `domainIncludes`/`rangeIncludes`),
   pinned to schema.org 30.0 as used by RO-Crate 1.3, with `http://schema.org/`
   IRIs like the RO-Crate context. Later narrowed by MASP profiles.
-- **arcp identifiers.** A Java NIO file system for the
-  [arcp URI scheme](https://w3id.org/arcp) (`no.s11.wpsld.arcp`) gives files
-  inside a crate, folder or zip stable identifiers.
+- **arcp identifiers.** The [arcp URI scheme](https://w3id.org/arcp)
+  (`no.s11.wpsld.arcp`, see [ARCP.md](ARCP.md)) gives files inside a zip,
+  and crates with no place of their own, stable identifiers.
 
 ## Architecture
 
 | Module | Contents |
 |--------|----------|
-| `lib` (`no.s11.wpsld`), **free of JavaFX** | schema model (`soss`: `SchemaFromJsonLd`, `ClassDef`, `PropertyDef`), form fields (`form`: `FormFields`, `SchemaOrgFormFields`), crate model (`crate`: `Crate`, `Entity`, `Places`), lookups of identifiers (`lookup`: `GeoNames`, `ORCID`, `ROR`, `DOI`, `SPDXLicenses`, `PRONOMFormats`; depends on `crate`, never the reverse), xattr metadata (`impl.WrittenMetadata`), arcp file system (`arcp`). Dependencies: Jackson, Apache Tika (core), commonmark-java and JMustache. |
+| `lib` (`no.s11.wpsld`), **free of JavaFX** | schema model (`soss`: `SchemaFromJsonLd`, `ClassDef`, `PropertyDef`), form fields (`form`: `FormFields`, `SchemaOrgFormFields`), crate model (`crate`: `Crate`, `Entity`, `Places`), lookups of identifiers (`lookup`: `GeoNames`, `ORCID`, `ROR`, `DOI`, `SPDXLicenses`, `PRONOMFormats`; depends on `crate`, never the reverse), xattr metadata (`impl.WrittenMetadata`), arcp URIs (`arcp`). Dependencies: Jackson, Apache Tika (core), commonmark-java and JMustache. |
 | `ui` (`no.s11.wpsld.ui`) | JavaFX 27: `CrateEditor` (main window: entities, editor, JSON-LD preview) and `EntityEditor` (type tree and form for one entity). |
 
 Builds: Java 25, Gradle 9.8; `./gradlew build` in the conda env
@@ -389,12 +389,11 @@ mnemonics on tabs, the Warp 3 style
   data streams; probe what works (sizes, names, copying, FAT/exFAT, network
   shares, OneDrive) with a small program run on Windows.
 - Decide how contextual entities are stored when crates live as xattrs.
-- **Evaluate the `arcp://` file system** (`no.s11.wpsld.arcp`) when mapping
-  crates to the file system with Java NIO: it gives files in a crate (folder,
-  zip, BagIt) stable `arcp://` identifiers. Today most of
-  `ARCPFileSystemProvider` is unimplemented stubs, it has no tests, and it is
-  not registered as a provider (no `provides` in `module-info`), so decide
-  its role before testing or finishing it.
+- **The `arcp://` file system** (`no.s11.wpsld.arcp`) *(decided: removed)*:
+  its NIO file system was unimplemented stubs, untested and not registered,
+  and the JDK's zip file system already gives `Path`s inside a zip. What a
+  zip needs is arcp URIs as identifiers and bases, a small class of its
+  own, `Arcp` (see "A zip, from disk or from the web", and ARCP.md).
 
 ### Command-line tools (a `bin` module)
 
@@ -949,9 +948,10 @@ all three OSes against the performance crates.
        with the same file have different UUIDs, and pasting between them
        is as between crates (renaming `#` ids that are taken). Later, when
        one wpsld process has several crates open: windows of the same file
-       share it, and perhaps a UUID derived from the file (e.g. a
-       name-based UUID of its path, as `arcp://name,…`; moving or copying
-       the folder changes it). Relates to watching the file for changes
+       share it, and perhaps a UUID derived from the file (a version 5
+       UUID of its `file:///` URL, `arcp://uuid,…/`, as for a zip; not
+       `arcp://name,…`, which arcp keeps for application names; moving or
+       copying the folder changes it). Relates to watching the file for changes
        (under Menus). A crate whose root `@id` is absolute (published)
        could use that as its base instead.
      - **`@id`s when pasting**, into the same crate or another: absolute
@@ -1883,25 +1883,98 @@ extension. Next:
     (the bytes in `Retrieved`), so that a copy of the same crate unpacked by
     hand into the folder is recognised as the same starting point.
 - **A zip, from disk or from the web: its arcp base and a viewer of its
-  files** *(TODO, designed in outline; one mechanism for a zip chosen in
-  File > Open, a zip found by Signposting, and `.eln`)*. A crate in a zip
-  is an attached crate whose folder is inside the archive, so its relative
-  `@id`s need a base that maps to the inside of the zip, as RO-Crate's
-  "Establishing a base URI inside a zip file" has it: the arcp scheme,
-  `arcp://uuid,<uuid>/`, with the UUID **name-based (version 5, SHA-1) from
-  where the zip was loaded from**: `file:///home/…/crate.zip` for a file,
-  the address it was downloaded from (`https://…`, after redirects, with
-  its query: `…/ro_crate?version=5`) for the web, so that opening the same
-  zip again, from the same place, gives the same base, and a copy
-  elsewhere another. (`java.util.UUID.nameUUIDFromBytes` is version 3,
-  MD5, so write version 5: the namespace and the exact string to hash are
-  to be taken from the arcp specification, https://w3id.org/arcp, and
-  tested against its examples; `no.s11.wpsld.arcp` has `arcp:` paths and a
-  file system, mostly stubs, see Storage backends.) The base is kept in
+  files** *(TODO, designed; one mechanism for a zip chosen in File > Open,
+  a zip found by Signposting, `.crate.zip` and `.eln`; see
+  [ARCP.md](ARCP.md) for the scheme, its test vectors and pitfalls)*. A
+  crate in a zip is an attached crate whose folder is inside the archive,
+  so its relative `@id`s need a base that maps to the inside of the zip, as
+  RO-Crate's "Establishing a base URI inside a zip file" has it: an arcp
+  base. Which one, in this order:
+  1. **An arcp `@base` the crate declares** in its own `@context` (e.g.
+     written by Detach with "keep as @base", or by another tool): the
+     crate's own identity wins, as JSON-LD has it, and stays the same
+     wherever the zip is. Another `@base` (a web address) is shown, but the
+     files are still those in the zip.
+  2. Else **a version 5 UUID of where the zip was loaded from** (arcp's
+     location-based authority, the URL namespace
+     `6ba7b811-9dad-11d1-80b4-00c04fd430c8`), so that opening the same zip
+     from the same place gives the same base, and a copy elsewhere another.
+     As the string hashed decides the UUID, and arcp doesn't say which form:
+     for a file, `Path.toAbsolutePath().normalize().toUri()`
+     (`file:///home/…/crate.zip`, never `File.toURI()`'s `file:/…`); for a
+     download, `CrateRetriever.Retrieved.source()`, the URL it finally came
+     from after redirects, as given, with its query
+     (`…/ro_crate?version=5`). Written as `file:///…` and tested against
+     ARCP.md's vectors.
+  3. **Not `ni,`** (SHA-256 of the zip) as the base: saving in place would
+     change it while the crate is open. The hash is still computed while a
+     zip is read or downloaded (one pass), to check a download against a
+     checksum the record gives and, later, to offer `arcp://ni,…/` as the
+     identifier of a published zip.
+  A random version 4 base stays for crates with no place at all (New,
+  `EntityClipboard`, Detach's New Anonymous Base). The base is kept in
   `CrateFile` as the web base is (not written into the JSON, or only as the
   `@base` of the context when copying entities, as `EntityClipboard`
-  does), `WebCrate` is not used for it: a zip's `@id`s lead into the
+  does); `WebCrate` is not used for it: a zip's `@id`s lead into the
   archive, and a zip fetched from the web leads nowhere there.
+
+  **The RO-Crate Root in the zip**: its top, if `ro-crate-metadata.json`
+  (or 1.0's `.jsonld`) is there; else its single top-level folder, if that
+  has it (as RO-Crate allows, and `.eln` files are); a BagIt bag's `data/`
+  later (see BagIt). Otherwise it is not opened as a crate, saying where any
+  `ro-crate-metadata.json` deeper in it is (to choose with Attach…, see
+  "Choosing a root"). The root's URI is the base plus that folder, e.g.
+  `arcp://uuid,…/crate-1/`, and `./` is that.
+
+  **In lib, before any user interface** (each with tests, the CLI first to
+  use them):
+  1. **`no.s11.wpsld.arcp.Arcp`, replacing the package's file system
+     stubs** (`ARCPFileSystem`, `ARCPFileSystemProvider`, `ARCPPath` and
+     their helpers: unregistered, untested, mostly unimplemented, and the
+     JDK's zip file system already gives `Path`s in a zip): parse and check
+     an arcp URI (`//`, the `uuid,`, `ni,` and `name,` prefixes and their
+     syntax, `getRawAuthority()` as `getHost()` is null); make bases
+     (`random()`, version 4; `location(String)`, version 5, SHA-1 written
+     here as `UUID.nameUUIDFromBytes` is version 3; `hash(…)`, `sha-256;`
+     base64url without padding; `name(String)`); resolve a reference
+     against a base with leading `..` stopping at the root, which
+     `URI.resolve` doesn't do; relativize; and map an arcp path to a `Path`
+     under a root safely (ARCP.md's steps: normalise, decode each segment,
+     refuse `..`, `/`, `\`, control characters and drives). `WebCrate.folderBase`
+     checks arcp bases with it, and `WebCrate.newAnonymousBase` becomes
+     `Arcp.random()`.
+  2. **`CrateZip`**: open a zip read-only with the zip file system, after
+     checking its central directory: the number of entries, each size and
+     the total, the ratio of unpacked to packed (zip bombs), names with
+     `..`, absolute paths, drive letters, backslashes or control
+     characters, and duplicates (also differing only in case, which
+     extracting on Windows or macOS would merge); refused with what was
+     wrong, never half opened. It finds the root (above), and gives the
+     metadata file and root folder as zip `Path`s, the location, the base
+     and the SHA-256. Unix symbolic links in a zip are only files to the
+     zip file system (POSIX attributes off), so they are read as such,
+     never followed. Then `CrateFolder.match`, `CrateCheck` and the file
+     metadata readers tested on zip `Path`s (`toRealPath`, `walkFileTree`,
+     `size`).
+  3. **`CrateRetriever` and zips**: a response that is a zip
+     (`application/zip`, or its bytes `PK\3\4`), and a `describedby` or
+     `item` link to one, is downloaded to a temporary file within a size
+     limit (hashed on the way), then opened with `CrateZip`, its location
+     the URL it came from; not the record's other items yet (see "Open
+     URL/PID defensively").
+
+  **Then, in this order**: `wpsld-cli` (after the command line's URL
+  support is merged: `check` on a zip, with its files; `repair`, `preview`
+  and `detach` writing only with `-o`, `detach` defaulting to the zip's
+  base; and extracting to a folder, as `attach ZIP FOLDER` or an `extract`
+  command, to decide); the terminal viewer, read-only; the editor, read-only
+  first (Save is Save As, as for the web), then Extract to Folder… and
+  Export as ZIP… (below), then saving in place; finding a crate in a
+  record's zip by `Range` requests (above); BagIt.
+
+  **To decide**: the limits (entries, sizes, ratio), fixed or settings;
+  whether extracting is `attach` or `extract` on the command line; offering
+  an `ni` identifier for a published zip.
 
   There is no "Open Folder" for an archive, so the zip is opened with the
   JDK's zip file system (`jdk.zipfs`, `FileSystems.newFileSystem`) and wpsld
@@ -1964,9 +2037,9 @@ extension. Next:
   crate's folder as a zip, `ro-crate-metadata.json` at its top (or in a
   single folder, as RO-Crate allows), with the preview, skipping hidden
   files, through a temporary file as Save does; and File > Open on a
-  `.zip` (or `.crate.zip`, `.eln`) unpacks it to a folder of the user's
-  choice (or a temporary one, read-only), then opens it as an attached
-  crate. Big zips in a window of their own, as copying files is. Check
+  `.zip` (or `.crate.zip`, `.eln`) opens it in place, read-only, with its
+  arcp base (`CrateZip`, see "A zip, from disk or from the web"), unpacking
+  only when asked (Extract to Folder…). Big zips in a window of their own, as copying files is. Check
   zip entries' names for `..` and absolute paths (zip slip), and sizes
   (zip bombs). With the JDK's zip file system (`jdk.zipfs`,
   `FileSystems.newFileSystem(path)`), which reading Office documents'
