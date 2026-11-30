@@ -20,7 +20,7 @@ package no.s11.wpsld.crate;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.LocalDate;
-import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
@@ -110,17 +110,22 @@ public class CrateChecks {
 		}
 	}
 
-	private static boolean isIsoDate(String text) {
-		try {
-			LocalDate.parse(text);
-			return true;
-		} catch (DateTimeParseException notDate) {
+	/**
+	 * Whether the text is an ISO 8601 date, or a date and time, as RO-Crate
+	 * wants datePublished: <code>2026-11-13</code>,
+	 * <code>2026-11-13T08:58:07Z</code>, or a local time with no offset, such
+	 * as <code>2026-11-13T08:58:07.1382234</code> (.NET's round-trip format),
+	 * which ISO 8601 allows too.
+	 */
+	public static boolean isIsoDate(String text) {
+		for (DateTimeFormatter format : List.of(DateTimeFormatter.ISO_DATE, DateTimeFormatter.ISO_DATE_TIME)) {
 			try {
-				OffsetDateTime.parse(text);
+				format.parse(text);
 				return true;
-			} catch (DateTimeParseException notDateTime) {
-				return false;
+			} catch (DateTimeParseException e) {
+				// Try the next
 			}
 		}
+		return false;
 	}
 }

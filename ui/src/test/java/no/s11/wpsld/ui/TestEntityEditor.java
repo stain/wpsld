@@ -333,6 +333,26 @@ public class TestEntityEditor extends UiTest {
 	}
 
 	/**
+	 * A date and time, also a local one with no offset, as .NET writes it, is
+	 * valid and kept with its time, also after leaving the field, until
+	 * another date is chosen.
+	 */
+	@Test
+	public void isoDateTimeKept() {
+		clickOn("#propertySearch").write("datePublished");
+		DatePicker picker = datePicker("datePublished");
+		clickOn(picker.getEditor()).write("2026-11-13T08:58:07.1382234");
+		clickOn("#propertySearch");
+		assertEquals("2026-11-13T08:58:07.1382234", crate.getRoot().get("datePublished").orElseThrow().asText());
+		assertEquals("2026-11-13T08:58:07.1382234", picker.getEditor().getText());
+		assertEquals(LocalDate.of(2026, 11, 13), picker.getValue());
+		assertFalse(picker.getEditor().getPseudoClassStates().stream()
+				.anyMatch(p -> p.getPseudoClassName().equals("invalid")));
+		interact(() -> picker.setValue(LocalDate.of(2026, 11, 14)));
+		assertEquals("2026-11-14", crate.getRoot().get("datePublished").orElseThrow().asText());
+	}
+
+	/**
 	 * Dates chosen in the calendar are ISO 8601, not the locale's format.
 	 */
 	@Test
@@ -361,6 +381,12 @@ public class TestEntityEditor extends UiTest {
 		assertTrue(EntityEditor.isoDate("11/12/2026").isEmpty());
 		assertTrue(EntityEditor.isoDate("2026-13-01").isEmpty());
 		assertTrue(EntityEditor.isoDate("").isEmpty());
+		assertTrue(EntityEditor.isoDate("2026-11-13T08:58:07Z").isEmpty());
+		assertEquals(java.util.Optional.of("2026-11-13T08:58:07Z"), EntityEditor.isoDateOrTime("2026-11-13T08:58:07Z "));
+		assertEquals(java.util.Optional.of(LocalDate.of(2026, 11, 13)),
+				EntityEditor.dateOf("2026-11-13T08:58:07.1382234"));
+		assertEquals(java.util.Optional.of(LocalDate.of(2026, 11, 13)), EntityEditor.dateOf("2026-11-13+01:00"));
+		assertTrue(EntityEditor.isoDateOrTime("13 November 2026").isEmpty());
 	}
 
 	/**

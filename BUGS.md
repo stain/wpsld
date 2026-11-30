@@ -171,6 +171,14 @@ to do one at a time. Longer-term plans are in [PLAN.md](PLAN.md).
     not offered.
   - Add Type writes a crate-defined type as the crate's `@context`
     compacts it; with several terms for one IRI, the first.
+- **datePublished with a time but no offset invalid** (*done*):
+  `2026-11-13T08:58:07.1382234` (.NET's round-trip format, a local time)
+  was a problem for Check, which took a date or a date and time with an
+  offset only, and the date field marked it invalid (red) and, once
+  touched, removed it: it took `YYYY-MM-DD` only. ISO 8601 allows a local
+  time, so both now take a date, or a date and time with or without an
+  offset (`CrateChecks.isIsoDate`); the field keeps the time as typed until
+  another date is chosen.
 - **wpsld-cli's bullets and arrows garbled in a Windows console**
   (*done*): `wpsld-cli repair .` in PowerShell showed `ÔÇó` for • and
   `ÔåÆ` for →: UTF-8 read as the console's code page (850). picocli
