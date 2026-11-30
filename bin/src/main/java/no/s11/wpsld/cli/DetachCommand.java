@@ -35,6 +35,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
+import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 
 /**
@@ -47,23 +48,27 @@ import picocli.CommandLine.Spec;
 @Command(name = "detach", mixinStandardHelpOptions = true,
 		description = { "Detach a crate as wpsld's Crate > Detach… does: make its relative @ids absolute against a"
 				+ " base, as RO-Crate requires of a detached crate, which has no folder; with a web address as the"
-				+ " base, the root data entity's ./ too.",
-				"Written to the file given with -o; else a detached crate in place, and an attached one beside its"
-						+ " ro-crate-metadata.json, which is left as it is, under the name RO-Crate suggests, e.g."
-						+ " bird-survey-ro-crate-metadata.json.",
+				+ " base, the root data entity's ./ too. A crate from the web is detached against where it is"
+				+ " there, by default.",
+				"Written to the file given with -o; else a detached crate in place, an attached one beside its"
+						+ " ro-crate-metadata.json, which is left as it is, and one from the web in the current folder,"
+						+ " under the name RO-Crate suggests, e.g. bird-survey-ro-crate-metadata.json.",
 				"Nothing is written if there is no base to use, or (unless --force) the base is a file: address,"
 						+ " a file would be written over, or the file is named ro-crate-metadata.json." })
 final class DetachCommand implements Callable<Integer> {
+	@ParentCommand
+	private Main main;
 	@Spec
 	private CommandSpec spec;
 
-	@Parameters(paramLabel = "CRATE", description = "The crate's folder, or its metadata file")
-	private Path crate;
+	@Parameters(paramLabel = "CRATE", description = "The crate's folder, its metadata file, or an https: URL"
+			+ " that leads to it")
+	private String crate;
 
 	@Option(names = { "-b", "--base" }, paramLabel = "URI",
 			description = "The https:, http: or arcp: address the relative @ids are made absolute against;"
-					+ " by default what the crate says its root is: its root's @id, identifier or cite-as, if a"
-					+ " web address")
+					+ " by default, for a crate from the web, where its relative @ids lead there, else what the"
+					+ " crate says its root is: its root's @id, identifier or cite-as, if a web address")
 	private String base;
 
 	@Option(names = "--anonymous", description = "Use a new anonymous base, arcp://uuid,…/, for a crate that is"
@@ -92,7 +97,7 @@ final class DetachCommand implements Callable<Integer> {
 		PrintWriter out = spec.commandLine().getOut();
 		PrintWriter err = spec.commandLine().getErr();
 		try {
-			OpenedCrate opened = OpenedCrate.open(crate);
+			OpenedCrate opened = OpenedCrate.open(crate, main::retriever);
 			if (opened.document().crate().isEmpty()) {
 				opened.document().problems().forEach(err::println);
 				return Main.UNUSABLE;
@@ -114,7 +119,10 @@ final class DetachCommand implements Callable<Integer> {
 					return Main.UNUSABLE;
 				}
 			} else {
-				Optional<WebCrate.Root> suggested = WebCrate.rootsOf(detached.getRoot()).stream().findFirst();
+				// As the Detach dialog fills it in
+				Optional<WebCrate.Root> suggested = opened.web()
+						.flatMap(w -> w.base().map(b -> new WebCrate.Root(b, "where it was retrieved from")))
+						.or(() -> WebCrate.rootsOf(detached.getRoot()).stream().findFirst());
 				chosen = suggested.flatMap(r -> WebCrate.folderBase(r.address().toString()));
 				suggested.ifPresent(r -> out.println("Base: " + chosen.orElseThrow() + ", " + r.why()));
 			}
@@ -131,8 +139,9 @@ final class DetachCommand implements Callable<Integer> {
 				return Main.PROBLEMS;
 			}
 			Path target = output != null ? output
-					: opened.folder().map(f -> f.resolve(detached.detachedName())).orElse(opened.metadata());
-			boolean inPlace = Files.exists(target) && Files.isSameFile(target, opened.metadata());
+					: opened.folder().map(f -> f.resolve(detached.detachedName())).or(opened::metadata)
+							.orElseGet(() -> Path.of(detached.detachedName()));
+			boolean inPlace = opened.isFile(target);
 			if (isMetadataFile(target) && !force) {
 				err.println(target + " would be an attached crate again, its relative paths files in its folder:"
 						+ " not written (-o another name, or --force)");

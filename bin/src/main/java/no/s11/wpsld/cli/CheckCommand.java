@@ -19,7 +19,6 @@ package no.s11.wpsld.cli;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +30,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import no.s11.wpsld.crate.Issue;
+import no.s11.wpsld.crate.WebCrate;
 import no.s11.wpsld.form.CrateCheck;
 import no.s11.wpsld.form.CrateProfiles;
 import no.s11.wpsld.masp.Profile;
@@ -54,8 +54,9 @@ final class CheckCommand implements Callable<Integer> {
 	@Spec
 	private CommandSpec spec;
 
-	@Parameters(paramLabel = "CRATE", description = "The crate's folder, or its metadata file")
-	private Path crate;
+	@Parameters(paramLabel = "CRATE", description = "The crate's folder, its metadata file, or an https: URL"
+			+ " that leads to it")
+	private String crate;
 
 	@Option(names = "--json", description = "Report as JSON, as rocrate-validator writes it (validate -f json)")
 	private boolean json;
@@ -68,7 +69,7 @@ final class CheckCommand implements Callable<Integer> {
 	public Integer call() throws IOException {
 		PrintWriter out = spec.commandLine().getOut();
 		Instant started = Instant.now();
-		OpenedCrate opened = OpenedCrate.open(crate);
+		OpenedCrate opened = OpenedCrate.open(crate, main::retriever);
 		CrateProfiles profiles = opened.document().crate().isPresent()
 				? CrateProfiles.of(opened.document(), main.profiles(), !offline)
 				: new CrateProfiles(List.of(), List.of(), Map.of());
@@ -77,7 +78,7 @@ final class CheckCommand implements Callable<Integer> {
 			out.println(new ObjectMapper().writerWithDefaultPrettyPrinter()
 					.writeValueAsString(report(opened, check, started, Instant.now())));
 		} else {
-			out.println(opened.metadata());
+			out.println(opened.where());
 			out.println("Profiles: " + (profiles.matched().isEmpty() ? "none"
 					: String.join(", ", profiles.matched().stream().map(CheckCommand::describe).toList()))
 					+ (profiles.declared().isEmpty() ? " (none declared in conformsTo)" : ""));
@@ -108,9 +109,11 @@ final class CheckCommand implements Callable<Integer> {
 		ObjectNode report = new ObjectMapper().createObjectNode();
 		report.putObject("meta").put("generated_by", "wpsld-cli").put("version", Main.version());
 		ObjectNode settings = report.putObject("validation_settings");
-		settings.put("rocrate_uri", crate.toString());
-		settings.put("metadata_file", opened.metadata().toString());
-		settings.put("packaging_mode", opened.folder().isPresent() ? "attached" : "detached");
+		settings.put("rocrate_uri", crate);
+		settings.put("metadata_file", opened.where());
+		settings.put("packaging_mode",
+				opened.folder().isPresent() || opened.web().filter(WebCrate::attached).isPresent() ? "attached"
+						: "detached");
 		settings.put("offline", offline);
 		ArrayNode identifiers = settings.putArray("profile_identifiers");
 		check.profiles().matched().forEach(p -> identifiers.add(identifier(p)));

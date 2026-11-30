@@ -83,7 +83,9 @@ Attach and Detach for scripts and CI, without a window: `wpsld/bin/wpsld-cli` on
 Linux, `wpsld\wpsld-cli.exe` on Windows, `wpsld.app/Contents/MacOS/wpsld-cli`
 on macOS, and `bin/wpsld-cli` (`bin\wpsld-cli.bat`) in the portable zip,
 which needs no JavaFX for it. `CRATE` is a crate's folder or its metadata
-file:
+file, or an `https:` URL that leads to it, found as File > Open URL finds
+it (not yet in a zip); a crate from the web is written only to a file or
+folder given:
 
     wpsld-cli check CRATE              # what wpsld checks before saving, by the crate's profiles
     wpsld-cli check --json CRATE       # as JSON, as rocrate-validator writes it
@@ -93,6 +95,7 @@ file:
     wpsld-cli preview -o page.html CRATE
     wpsld-cli detach --base https://example.org/data/ CRATE  # as Crate > Detach…, saved as NAME-ro-crate-metadata.json
     wpsld-cli attach DETACHED.json FOLDER  # as ro-crate-metadata.json in FOLDER, its @ids relative again
+    wpsld-cli detach -o birds.json https://example.org/birds/  # against where it is on the web
     wpsld-cli help check               # the options of each
 
 `check` exits with 0 if the crate passes (warnings allowed, e.g. files in

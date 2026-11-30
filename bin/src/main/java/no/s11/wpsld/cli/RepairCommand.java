@@ -50,8 +50,9 @@ final class RepairCommand implements Callable<Integer> {
 	@Spec
 	private CommandSpec spec;
 
-	@Parameters(paramLabel = "CRATE", description = "The crate's folder, or its metadata file")
-	private Path crate;
+	@Parameters(paramLabel = "CRATE", description = "The crate's folder, its metadata file, or an https: URL"
+			+ " that leads to it")
+	private String crate;
 
 	@Option(names = "--dry-run", description = "Only say what would be repaired; write nothing")
 	private boolean dryRun;
@@ -67,22 +68,27 @@ final class RepairCommand implements Callable<Integer> {
 	public Integer call() throws IOException {
 		PrintWriter out = spec.commandLine().getOut();
 		PrintWriter err = spec.commandLine().getErr();
-		OpenedCrate opened = OpenedCrate.open(crate);
+		OpenedCrate opened = OpenedCrate.open(crate, main::retriever);
 		if (opened.document().crate().isEmpty()) {
 			opened.document().problems().forEach(err::println);
 			err.flush();
 			return Main.UNUSABLE;
 		}
+		if (opened.metadata().isEmpty() && output == null && !dryRun) {
+			err.println("A crate from the web has no file here to write back to: give one with -o, or --dry-run");
+			err.flush();
+			return Main.UNUSABLE;
+		}
 		Crate repaired = opened.document().crate().get();
 		List<CrateRepair.Repaired> done = CrateRepair.repair(repaired, main.terms());
-		Path target = output != null ? output : opened.metadata();
+		Path target = output != null ? output : opened.metadata().orElse(null);
 		boolean write = !dryRun && (!done.isEmpty() || output != null);
 		if (write) {
 			SafeSave.write(target, Crate.writer(Crate.lineEnd(opened.content())).writeValueAsBytes(repaired.toJson()));
 		}
 		if (json) {
 			var report = new ObjectMapper().createObjectNode();
-			report.put("crate", opened.metadata().toString());
+			report.put("crate", opened.where());
 			if (write) {
 				report.put("written", target.toString());
 			}

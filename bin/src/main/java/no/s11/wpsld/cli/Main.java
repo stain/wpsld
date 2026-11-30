@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.function.Supplier;
 
+import no.s11.wpsld.crate.CrateRetriever;
 import no.s11.wpsld.crate.CrateTerms;
 import no.s11.wpsld.masp.ProfileCache;
 import no.s11.wpsld.soss.SchemaFromJsonLd;
@@ -62,6 +63,7 @@ public final class Main implements Runnable {
 
 	private final Supplier<ProfileCache> profiles;
 	private CrateTerms terms;
+	private CrateRetriever retriever;
 
 	@Spec
 	private CommandSpec spec;
@@ -147,6 +149,15 @@ public final class Main implements Runnable {
 
 	ProfileCache profiles() {
 		return profiles.get();
+	}
+
+	/** Retrieving crates given as URLs, as File > Open URL does */
+	CrateRetriever retriever() {
+		if (retriever == null) {
+			retriever = new CrateRetriever(ProfileCache.httpClient(ProfileCache.DEFAULT_TIMEOUT),
+					ProfileCache.DEFAULT_TIMEOUT);
+		}
+		return retriever;
 	}
 
 	/** schema.org and RO-Crate's terms, loaded once */

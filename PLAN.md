@@ -448,6 +448,12 @@ console on Windows) and the portable zip (`cliStartScripts`):
 
 *To do*, next commands and options, each from what the editor already does
 in `lib` (moving what is still in `ui` there first):
+- **Crates given as URLs** (*done*, not zips yet): each command takes an
+  `https:` URL as `CRATE`, retrieved as File > Open URL does
+  (`CrateRetriever`, `WebCrate`). `check` and `repair --dry-run` read it;
+  `repair` and `preview` need `-o`, `attach` its `FOLDER` (whose files it
+  needs, not downloaded); `detach` makes the `@id`s absolute against where
+  they lead on the web, writing to `-o`, else the current folder.
 - **Check and fetch the files when detaching or attaching**: `detach`
   checking each file is at the base URI first, as a job does in the editor
   (Check Web Availability, the Detach dialog's option), and `attach`

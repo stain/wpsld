@@ -35,6 +35,7 @@ import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
+import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
 
 /**
@@ -50,21 +51,26 @@ import picocli.CommandLine.Spec;
 				+ " there as ro-crate-metadata.json, so that its relative @ids are the folder's files. The crate"
 				+ " given is not changed, unless it is that file.",
 				"The @ids inside a base are first made relative to it again, the reverse of detach: the base given"
-						+ " with --base, else the crate's @base, else its root's @id if that is an address.",
+						+ " with --base, else for a crate from the web where its relative @ids lead there, else the"
+						+ " crate's @base, else its root's @id if that is an address. Files are not downloaded.",
 				"Nothing is written if, unless --force, none of the crate's files are in the folder, or it has"
 						+ " another crate's ro-crate-metadata.json." })
 final class AttachCommand implements Callable<Integer> {
 	/** At most this many of the folder's files are listed, as in the editor */
 	private static final int MAX_FILES = 10_000;
 
+	@ParentCommand
+	private Main main;
 	@Spec
 	private CommandSpec spec;
 
-	@Parameters(index = "0", paramLabel = "CRATE", description = "The crate's folder, or its metadata file")
-	private Path crate;
+	@Parameters(index = "0", paramLabel = "CRATE", description = "The crate's folder, its metadata file, or an"
+			+ " https: URL that leads to it")
+	private String crate;
 
 	@Parameters(index = "1", arity = "0..1", paramLabel = "FOLDER",
-			description = "The folder with the crate's files; by default the one its metadata file is in")
+			description = "The folder with the crate's files; by default the one its metadata file is in (for a"
+					+ " crate from the web, it has to be given)")
 	private Path folder;
 
 	@Option(names = { "-b", "--base" }, paramLabel = "URI",
@@ -86,13 +92,17 @@ final class AttachCommand implements Callable<Integer> {
 		PrintWriter out = spec.commandLine().getOut();
 		PrintWriter err = spec.commandLine().getErr();
 		try {
-			OpenedCrate opened = OpenedCrate.open(crate);
+			OpenedCrate opened = OpenedCrate.open(crate, main::retriever);
 			if (opened.document().crate().isEmpty()) {
 				opened.document().problems().forEach(err::println);
 				return Main.UNUSABLE;
 			}
 			Crate attached = opened.document().crate().get();
-			Path into = (folder != null ? folder : opened.metadata().toAbsolutePath().getParent())
+			if (folder == null && opened.metadata().isEmpty()) {
+				err.println("A crate from the web has no folder here: give the FOLDER to attach it to");
+				return Main.UNUSABLE;
+			}
+			Path into = (folder != null ? folder : opened.metadata().get().toAbsolutePath().getParent())
 					.toAbsolutePath().normalize();
 			if (!Files.isDirectory(into)) {
 				err.println(into + " is not a folder");
@@ -110,13 +120,15 @@ final class AttachCommand implements Callable<Integer> {
 					return Main.UNUSABLE;
 				}
 			} else if (!keepAbsolute) {
-				relativeTo = attached.getBase().flatMap(WebCrate::folderBase).or(() -> Optional
-						.of(attached.getRoot().getId()).filter(Crate::isAbsolute).flatMap(WebCrate::folderBase));
+				relativeTo = opened.web().flatMap(WebCrate::base)
+						.or(() -> attached.getBase().flatMap(WebCrate::folderBase))
+						.or(() -> Optional.of(attached.getRoot().getId()).filter(Crate::isAbsolute)
+								.flatMap(WebCrate::folderBase));
 			}
 			Path target = into.resolve(Crate.RO_CRATE_METADATA_JSON);
-			boolean inPlace = Files.exists(target) && Files.isSameFile(target, opened.metadata());
+			boolean inPlace = opened.isFile(target);
 			for (Path other : List.of(target, into.resolve(OpenedCrate.RO_CRATE_METADATA_JSONLD))) {
-				if (Files.exists(other) && !Files.isSameFile(other, opened.metadata()) && !force) {
+				if (Files.exists(other) && !opened.isFile(other) && !force) {
 					err.println(into + " has a crate's " + other.getFileName() + " already: not "
 							+ (other.equals(target) ? "written over" : "attached beside it") + " (--force to anyway)");
 					return Main.PROBLEMS;
@@ -134,7 +146,10 @@ final class AttachCommand implements Callable<Integer> {
 				err.println("None of the crate's " + match.absent().size()
 						+ (match.absent().size() == 1 ? " file is" : " files are") + " in " + into + ", e.g. "
 						+ String.join(", ", match.absent().stream().limit(3).toList())
-						+ ": not attached (--force to attach anyway)");
+						+ (opened.web().flatMap(WebCrate::base).isPresent()
+								? ": not attached (download them there from " + opened.web().get().base().get()
+										+ " first, or --force to attach anyway)"
+								: ": not attached (--force to attach anyway)"));
 				return Main.PROBLEMS;
 			}
 

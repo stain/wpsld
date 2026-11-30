@@ -22,16 +22,21 @@ import static org.junit.Assert.*;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 
 import no.s11.wpsld.masp.ProfileCache;
 import picocli.CommandLine;
@@ -270,6 +275,67 @@ public class TestCli {
 		// Anywhere, if insisted
 		assertEquals(0, run("attach", "--force", "--keep-absolute", detached.toString()));
 		assertTrue(ids(elsewhere.resolve("ro-crate-metadata.json")).contains("https://example.org/birds/notes.txt"));
+	}
+
+	/** The attached crate served at /birds/ro-crate-metadata.json on a local server; stopped after each test */
+	private URI serveBirds() throws Exception {
+		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/", exchange -> {
+			if (exchange.getRequestURI().getPath().equals("/birds/ro-crate-metadata.json")) {
+				byte[] body = ATTACHED.getBytes(StandardCharsets.UTF_8);
+				exchange.getResponseHeaders().add("Content-Type", "application/ld+json");
+				exchange.sendResponseHeaders(200, body.length);
+				exchange.getResponseBody().write(body);
+			} else {
+				exchange.sendResponseHeaders(404, -1);
+			}
+			exchange.close();
+		});
+		server.start();
+		return URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/birds/ro-crate-metadata.json");
+	}
+
+	private HttpServer server;
+
+	@After
+	public void stop() {
+		if (server != null) {
+			server.stop(0);
+		}
+	}
+
+	/** A crate given as a URL: read as File > Open URL does; written only to a file or folder given */
+	@Test
+	public void fromUrl() throws Exception {
+		String url = serveBirds().toString();
+		String base = url.replace("ro-crate-metadata.json", "");
+		assertEquals(1, run("check", "--offline", url));
+		assertTrue(out.toString(), out.toString().startsWith(url));
+		assertEquals(2, run("repair", url));
+		assertTrue(err.toString(), err.toString().contains("give one with -o"));
+		assertEquals(0, run("repair", "--dry-run", url));
+		assertEquals(2, run("preview", "--offline", url));
+		assertTrue(err.toString(), err.toString().contains("A crate from the web's preview has no folder here"));
+
+		// Detached against where it is, not what it says (example.org)
+		Path detached = folder.resolve("birds.json");
+		assertEquals(0, run("detach", "-o", detached.toString(), url));
+		assertTrue(out.toString(), out.toString().contains("Base: " + base + ", where it was retrieved from"));
+		assertTrue(ids(detached), ids(detached).contains("\"" + base + "data/birds.csv\""));
+		assertTrue(ids(detached).contains("\"" + base + "\""));
+
+		// Attached to a folder given, which has to have its files
+		assertEquals(2, run("attach", url));
+		Path empty = Files.createTempDirectory("wpsld-cli-empty");
+		assertEquals(1, run("attach", url, empty.toString()));
+		assertTrue(err.toString(), err.toString().contains("download them there from " + base + " first"));
+		assertFalse(Files.exists(empty.resolve("ro-crate-metadata.json")));
+		Path other = Files.createDirectories(Files.createTempDirectory("wpsld-cli-attached").resolve("data"))
+				.getParent();
+		Files.writeString(other.resolve("data/birds.csv"), "bird,count");
+		assertEquals(0, run("attach", url, other.toString()));
+		Files.writeString(metadata, ATTACHED);
+		assertEquals(ids(metadata), ids(other.resolve("ro-crate-metadata.json")));
 	}
 
 	/** In a Windows console's code page, not UTF-8; what it lacks in ASCII */

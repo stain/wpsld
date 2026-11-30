@@ -27,6 +27,15 @@ application {
     mainModule = 'no.s11.wpsld.cli'
 }
 
+// The tests serve crates with the JDK's HTTP server, on the class path
+// (see lib's build.gradle)
+tasks.named('compileTestJava') {
+    options.compilerArgs += ['--add-modules', 'jdk.httpserver']
+}
+tasks.named('test') {
+    jvmArgs '--add-modules', 'jdk.httpserver'
+}
+
 // The version for --version and the previews' generator
 tasks.named('processResources') {
     filesMatching('**/about.properties') {
