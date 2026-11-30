@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.function.Supplier;
 
+import no.s11.wpsld.crate.CrateRetriever;
 import no.s11.wpsld.crate.CrateTerms;
 import no.s11.wpsld.masp.ProfileCache;
 import no.s11.wpsld.soss.SchemaFromJsonLd;
@@ -41,17 +42,19 @@ import picocli.CommandLine.ParameterException;
 import picocli.CommandLine.Spec;
 
 /**
- * wpsld-cli: wpsld's checks, Repair Crate and HTML preview on the command
- * line, for scripts and CI, as the editor does them (the same code, in
- * lib). Exit status: 0 done (or the crate passed), 1 problems found, 2 the
- * command or the crate couldn't be used.
+ * wpsld-cli: wpsld's checks, Repair Crate, HTML preview, Attach and Detach
+ * on the command line, for scripts and CI, as the editor does them (the
+ * same code, in lib). Exit status: 0 done (or the crate passed), 1 problems
+ * found (or not done without --force), 2 the command or the crate couldn't
+ * be used.
  */
 @Command(name = "wpsld-cli", mixinStandardHelpOptions = true, versionProvider = Main.Version.class,
-		description = "Check, repair and preview RO-Crates as the wpsld editor does.",
-		subcommands = { CheckCommand.class, RepairCommand.class, PreviewCommand.class,
+		description = "Check, repair, preview, attach and detach RO-Crates as the wpsld editor does.",
+		subcommands = { CheckCommand.class, RepairCommand.class, PreviewCommand.class, AttachCommand.class,
+				DetachCommand.class,
 				CommandLine.HelpCommand.class },
 		exitCodeListHeading = "%nExit status:%n",
-		exitCodeList = { "0:Done, or the crate passed", "1:Problems found", "2:Usage error, or the crate couldn't be read" })
+		exitCodeList = { "0:Done, or the crate passed", "1:Problems found, or not done without --force", "2:Usage error, or the crate couldn't be read" })
 public final class Main implements Runnable {
 	/** Exit status when problems were found */
 	static final int PROBLEMS = 1;
@@ -60,6 +63,7 @@ public final class Main implements Runnable {
 
 	private final Supplier<ProfileCache> profiles;
 	private CrateTerms terms;
+	private CrateRetriever retriever;
 
 	@Spec
 	private CommandSpec spec;
@@ -140,11 +144,20 @@ public final class Main implements Runnable {
 
 	@Override
 	public void run() {
-		throw new ParameterException(spec.commandLine(), "Missing command: check, repair or preview");
+		throw new ParameterException(spec.commandLine(), "Missing command: check, repair, preview, attach or detach");
 	}
 
 	ProfileCache profiles() {
 		return profiles.get();
+	}
+
+	/** Retrieving crates given as URLs, as File > Open URL does */
+	CrateRetriever retriever() {
+		if (retriever == null) {
+			retriever = new CrateRetriever(ProfileCache.httpClient(ProfileCache.DEFAULT_TIMEOUT),
+					ProfileCache.DEFAULT_TIMEOUT);
+		}
+		return retriever;
 	}
 
 	/** schema.org and RO-Crate's terms, loaded once */

@@ -18,11 +18,8 @@
 package no.s11.wpsld.ui;
 
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.UUID;
 
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
@@ -130,33 +127,14 @@ final class DetachDialog extends Dialog<Detachment> {
 		setResultConverter(button -> button == detach ? detachment().orElse(null) : null);
 	}
 
-	/** A fresh anonymous base, for a crate with no place of its own */
+	/** A fresh anonymous base, for a crate with no place of its own (see {@link WebCrate#newAnonymousBase}) */
 	static URI newArcpBase() {
-		return URI.create("arcp://uuid," + UUID.randomUUID() + "/");
+		return WebCrate.newAnonymousBase();
 	}
 
-	/**
-	 * The base as typed, as a folder: http, https and arcp addresses, and
-	 * file: ones (warned about), with a / at the end when it has no query, so
-	 * that paths lead inside it.
-	 */
+	/** The base as typed, as a folder (see {@link WebCrate#folderBase}) */
 	static Optional<URI> baseOf(String text) {
-		try {
-			URI uri = new URI(text.strip());
-			String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
-			boolean web = scheme.equals("http") || scheme.equals("https");
-			if (!(web && uri.getHost() != null) && !(scheme.equals("arcp") && uri.getRawAuthority() != null)
-					&& !(scheme.equals("file") && uri.getRawPath() != null)) {
-				return Optional.empty();
-			}
-			if (uri.getRawQuery() == null && uri.getRawFragment() == null
-					&& (uri.getRawPath() == null || !uri.getRawPath().endsWith("/"))) {
-				uri = new URI(uri.toString() + "/");
-			}
-			return Optional.of(uri);
-		} catch (URISyntaxException e) {
-			return Optional.empty();
-		}
+		return WebCrate.folderBase(text);
 	}
 
 	static boolean isFile(URI uri) {

@@ -428,13 +428,36 @@ console on Windows) and the portable zip (`cliStartScripts`):
   another tool's preview only with `--replace-other`, moved aside into
   `ro-crate-preview_files/` (`CratePreview.moveAside`, as the editor);
   `--describe` describes it in the crate, as the editor does on saving.
+- `detach [--base URI | --anonymous] [--record-base]
+  [--use-download-addresses] [-o FILE] [--force] [--dry-run] CRATE`:
+  Crate > Detach… (`Crate.absolutize`), the base by default what the crate
+  says its root is (`WebCrate.rootsOf`), as the dialog fills it in; written
+  in place for a detached crate, else beside the attached one as
+  `Crate.detachedName()`, leaving `ro-crate-metadata.json` as it is. What
+  the editor asks about (a `file:` base, a file written over, a detached
+  crate named `ro-crate-metadata.json`) is refused unless `--force`, exit
+  status 1, nothing written; no base for relative `@id`s is status 2.
+- `attach [--base URI | --keep-absolute] [--force] [--dry-run] CRATE
+  [FOLDER]`: Crate > Attach… to a folder and saving there as
+  `ro-crate-metadata.json`; first the reverse of detaching
+  (`Crate.relativize`), against the base given, else the context's `@base`
+  (then removed), else the root's absolute `@id`. A folder with none of the
+  crate's files (`CrateFolder.Match.elsewhere`), or with another crate's
+  metadata file, is refused unless `--force`.
 
 *To do*, next commands and options, each from what the editor already does
 in `lib` (moving what is still in `ui` there first):
-- **Make a crate detached or attached** (see Attached and detached crates):
-  `detach --base URI` (checking each file is at the base URI first, as a
-  job does in the editor) and `attach FOLDER` (downloading the files there,
-  checked against their sizes and checksums).
+- **Crates given as URLs** (*done*, not zips yet): each command takes an
+  `https:` URL as `CRATE`, retrieved as File > Open URL does
+  (`CrateRetriever`, `WebCrate`). `check` and `repair --dry-run` read it;
+  `repair` and `preview` need `-o`, `attach` its `FOLDER` (whose files it
+  needs, not downloaded); `detach` makes the `@id`s absolute against where
+  they lead on the web, writing to `-o`, else the current folder.
+- **Check and fetch the files when detaching or attaching**: `detach`
+  checking each file is at the base URI first, as a job does in the editor
+  (Check Web Availability, the Detach dialog's option), and `attach`
+  downloading the files into the folder, checked against their sizes and
+  checksums.
 - **Update file details**: what files say about themselves
   (`FileMetadata`, the `readers-*`: EXIF, PDF, Office documents' own
   metadata), as Crate > Update File Details… offers it, chosen by options

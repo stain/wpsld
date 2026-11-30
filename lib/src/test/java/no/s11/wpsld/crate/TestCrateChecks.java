@@ -47,6 +47,9 @@ public class TestCrateChecks {
 		assertEquals(List.of(), CrateChecks.check(crate));
 		root.setAll("datePublished", List.of(JSON.textNode("2026-11-05T13:00:00Z")));
 		assertEquals(List.of(), CrateChecks.check(crate));
+		// A local time, with no offset, as .NET writes it
+		root.setAll("datePublished", List.of(JSON.textNode("2026-11-13T08:58:07.1382234")));
+		assertEquals(List.of(), CrateChecks.check(crate));
 		root.setAll("datePublished", List.of(JSON.textNode("5 November")));
 		assertEquals(1, CrateChecks.check(crate).size());
 		root.setTypes(List.of("Thing"));

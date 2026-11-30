@@ -95,6 +95,7 @@ import org.kordamp.ikonli.fluentui.FluentUiRegularMZ;
 import org.kordamp.ikonli.javafx.FontIcon;
 
 import no.s11.wpsld.crate.Crate;
+import no.s11.wpsld.crate.CrateChecks;
 import no.s11.wpsld.crate.CrateDocument;
 import no.s11.wpsld.crate.CrateTerms;
 import no.s11.wpsld.lookup.DOI;
@@ -1659,6 +1660,22 @@ public class EntityEditor extends ScrollPane {
 		}
 	}
 
+	/**
+	 * The text as an ISO 8601 date or date and time, if it is one, as typed
+	 * (stripped): a date and time, e.g. 2026-11-13T08:58:07.1382234, is kept
+	 * as it is, with its time, which a date picker doesn't show.
+	 */
+	static Optional<String> isoDateOrTime(String text) {
+		String date = text == null ? "" : text.strip();
+		return isoDate(date).or(() -> Optional.of(date).filter(CrateChecks::isIsoDate));
+	}
+
+	/** The date of an ISO 8601 date or date and time (see {@link #isoDateOrTime}) */
+	static Optional<LocalDate> dateOf(String text) {
+		return isoDateOrTime(text).map(t -> LocalDate
+				.from((t.contains("T") ? DateTimeFormatter.ISO_DATE_TIME : DateTimeFormatter.ISO_DATE).parse(t)));
+	}
+
 	private static GridPane grid() {
 		GridPane grid = new GridPane();
 		grid.setHgap(10);
@@ -1922,8 +1939,8 @@ public class EntityEditor extends ScrollPane {
 				DatePicker picker = isoDatePicker(current);
 				EntityClipboard.guard(picker.getEditor(), false);
 				control = picker;
-				// Only valid ISO 8601 dates are stored
-				text = () -> isoDate(picker.getEditor().getText()).orElse("");
+				// Only valid ISO 8601 dates, or dates and times, are stored
+				text = () -> isoDateOrTime(picker.getEditor().getText()).orElse("");
 			}
 			case REFERENCE, TEXT_OR_REFERENCE -> {
 				control = referenceCombo(field, rangeNames, current);
@@ -1999,7 +2016,8 @@ public class EntityEditor extends ScrollPane {
 		/**
 		 * A date picker showing and reading ISO 8601 dates (YYYY-MM-DD),
 		 * whatever the locale's date format; invalid text is marked and not
-		 * stored.
+		 * stored. A date and time is kept as typed, with its time, until
+		 * another date is chosen.
 		 */
 		private DatePicker isoDatePicker(String current) {
 			DatePicker picker = new DatePicker();
@@ -2007,19 +2025,25 @@ public class EntityEditor extends ScrollPane {
 			picker.setConverter(new StringConverter<>() {
 				@Override
 				public String toString(LocalDate date) {
-					return date == null ? "" : date.toString();
+					if (date == null) {
+						return "";
+					}
+					// The date and time typed, while the date is still its
+					String typed = picker.getEditor().getText();
+					return dateOf(typed).filter(date::equals).isPresent() ? typed.strip() : date.toString();
 				}
 
 				@Override
 				public LocalDate fromString(String text) {
-					return isoDate(text).map(LocalDate::parse).orElse(null);
+					return dateOf(text).orElse(null);
 				}
 			});
 			picker.getEditor().setText(current);
-			isoDate(current).map(LocalDate::parse).ifPresent(picker::setValue);
-			Tooltip invalid = new Tooltip("Not an ISO 8601 date: use YYYY-MM-DD, e.g. " + LocalDate.now());
+			dateOf(current).ifPresent(picker::setValue);
+			Tooltip invalid = new Tooltip("Not an ISO 8601 date: use YYYY-MM-DD, e.g. " + LocalDate.now()
+					+ ", or a date and time, e.g. " + LocalDate.now() + "T12:00:00Z");
 			picker.getEditor().textProperty().addListener((obs, old, typed) -> {
-				boolean valid = typed.isBlank() || isoDate(typed).isPresent();
+				boolean valid = typed.isBlank() || isoDateOrTime(typed).isPresent();
 				picker.getEditor().pseudoClassStateChanged(INVALID, !valid);
 				picker.getEditor().setStyle(valid ? "" : "-fx-border-color: red;");
 				// The editor's tooltip is bound to the picker's
@@ -2028,7 +2052,7 @@ public class EntityEditor extends ScrollPane {
 			});
 			// A date chosen in the calendar, as ISO 8601 text
 			picker.valueProperty().addListener((obs, old, date) -> {
-				if (date != null && !date.toString().equals(picker.getEditor().getText())) {
+				if (date != null && !dateOf(picker.getEditor().getText()).equals(Optional.of(date))) {
 					picker.getEditor().setText(date.toString());
 				}
 			});

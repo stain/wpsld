@@ -47,8 +47,9 @@ final class PreviewCommand implements Callable<Integer> {
 	@Spec
 	private CommandSpec spec;
 
-	@Parameters(paramLabel = "CRATE", description = "The crate's folder, or its metadata file")
-	private Path crate;
+	@Parameters(paramLabel = "CRATE", description = "The crate's folder, its metadata file, or an https: URL"
+			+ " that leads to it")
+	private String crate;
 
 	@Option(names = { "-o", "--output" }, paramLabel = "FILE",
 			description = "Write the preview to this file, rather than beside the crate's metadata")
@@ -69,7 +70,7 @@ final class PreviewCommand implements Callable<Integer> {
 	public Integer call() throws IOException {
 		PrintWriter out = spec.commandLine().getOut();
 		PrintWriter err = spec.commandLine().getErr();
-		OpenedCrate opened = OpenedCrate.open(crate);
+		OpenedCrate opened = OpenedCrate.open(crate, main::retriever);
 		if (opened.document().crate().isEmpty()) {
 			opened.document().problems().forEach(err::println);
 			err.flush();
@@ -77,7 +78,8 @@ final class PreviewCommand implements Callable<Integer> {
 		}
 		Crate previewed = opened.document().crate().get();
 		if (output == null && opened.folder().isEmpty()) {
-			err.println("A detached crate's preview has no folder to go in: give a file with -o");
+			err.println((opened.web().isPresent() ? "A crate from the web" : "A detached crate")
+					+ "'s preview has no folder here to go in: give a file with -o");
 			err.flush();
 			return Main.UNUSABLE;
 		}
@@ -98,8 +100,8 @@ final class PreviewCommand implements Callable<Integer> {
 			previewed.describePreview();
 			byte[] after = Crate.writer(Crate.lineEnd(opened.content())).writeValueAsBytes(previewed.toJson());
 			if (!before.equals(Crate.WRITER.writeValueAsString(previewed.toJson()))) {
-				SafeSave.write(opened.metadata(), after);
-				out.println("Described " + CratePreview.FILE + " in " + opened.metadata());
+				SafeSave.write(opened.metadata().orElseThrow(), after);
+				out.println("Described " + CratePreview.FILE + " in " + opened.where());
 			}
 		} else if (describe) {
 			err.println("Not described in the crate: only the preview beside an attached crate's metadata is");

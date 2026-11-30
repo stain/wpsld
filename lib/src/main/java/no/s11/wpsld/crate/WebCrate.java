@@ -158,6 +158,36 @@ public record WebCrate(URI source, Optional<URI> base, boolean attached, String 
 	}
 
 	/**
+	 * A base typed by the user, to make relative <code>@id</code>s absolute
+	 * against, as a folder: http, https and arcp addresses, and file: ones
+	 * (for this computer only, so to warn about), with a / at the end when it
+	 * has no query, so that paths lead inside it.
+	 */
+	public static Optional<URI> folderBase(String text) {
+		try {
+			URI uri = new URI(text.strip());
+			String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+			boolean web = scheme.equals("http") || scheme.equals("https");
+			if (!(web && uri.getHost() != null) && !(scheme.equals("arcp") && uri.getRawAuthority() != null)
+					&& !(scheme.equals("file") && uri.getRawPath() != null)) {
+				return Optional.empty();
+			}
+			if (uri.getRawQuery() == null && uri.getRawFragment() == null
+					&& (uri.getRawPath() == null || !uri.getRawPath().endsWith("/"))) {
+				uri = new URI(uri.toString() + "/");
+			}
+			return Optional.of(uri);
+		} catch (java.net.URISyntaxException e) {
+			return Optional.empty();
+		}
+	}
+
+	/** A fresh anonymous base, <code>arcp://uuid,…/</code>, for a crate with no place of its own */
+	public static URI newAnonymousBase() {
+		return URI.create("arcp://uuid," + java.util.UUID.randomUUID() + "/");
+	}
+
+	/**
 	 * The same crate attached by the user to a web address (see
 	 * {@link #attachedTo}): an attached crate, whose files are paths in it, not
 	 * outside, whatever it was before, e.g. after being detached.
